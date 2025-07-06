@@ -10,12 +10,12 @@ namespace AutoAssignInventoryCaravan
 {
 	public static class CaravanDistributeItems
 	{
+#if DEBUG
 		public static void DebugLog(string s)
 		{
-#if DEBUG
 			Log.Message(s);
-#endif
 		}
+#endif
 
 		public static void DistributeThingsForPoliciesAndCarry(IEnumerable<Pawn> caravanPawns)
 		{
@@ -94,9 +94,9 @@ namespace AutoAssignInventoryCaravan
 			// iterate over all required thingDefs
 			foreach (var thingDef in reqTotalAll.Keys)
 			{
+#if DEBUG
 				DebugLog($"--- Thing: {thingDef}");
 
-#if DEBUG
 				// debug output: required
 				DebugLog($"- req total: {reqTotalAll[thingDef]}");
 				foreach (var pair in reqCountPawns[thingDef])
@@ -115,7 +115,9 @@ namespace AutoAssignInventoryCaravan
 				var invTotal = invTotalAll[thingDef];
 				if (invTotal == 0)
 				{
+#if DEBUG
 					DebugLog($"None of {thingDef} found in inventories; continuing");
+#endif
 					continue;
 				}
 
@@ -202,7 +204,9 @@ namespace AutoAssignInventoryCaravan
 				}
 			}
 
+#if DEBUG
 			DebugLog($"--- Looking for {thingDef}");
+#endif
 
 			// get pawns requiring thingDef and pawns with thingDef in their inventory as lists as to not cause problems when removing entries while iterating
 			var reqPawns = reqThingDef.Keys.ToList();
@@ -213,7 +217,9 @@ namespace AutoAssignInventoryCaravan
 			{
 				var reqPawn = reqPawns[i];
 				var req = reqThingDef[reqPawn];
+#if DEBUG
 				DebugLog($"req {req} {reqPawn}");
+#endif
 
 				// iterate over pawns with thingDef in their inventory
 				for (int j = 0; j < invPawns.Count;)
@@ -228,7 +234,9 @@ namespace AutoAssignInventoryCaravan
 					}
 
 					var inv = invThingDef[invPawn];
+#if DEBUG
 					DebugLog($"inv {inv} {invPawn}");
+#endif
 
 					int count;
 					// invPawn has more thingDef in inventory than reqPawn requires
@@ -258,7 +266,9 @@ namespace AutoAssignInventoryCaravan
 					}
 
 					// decrease required and inventory counts
+#if DEBUG
 					DebugLog($"inv {invPawn} ({inv}) >> {count} >> req {reqPawn} ({req})");
+#endif
 					req -= count;
 					inv -= count;
 
@@ -290,11 +300,15 @@ namespace AutoAssignInventoryCaravan
 					var transferCount = Mathf.Min(remainder, thing.stackCount);
 
 					// try to transfer things
+#if DEBUG
 					DebugLog($"Try to transfer {transferCount} / {thing.stackCount} of {thing} ({thingDef}) from {invPawn} to {reqPawn}");
+#endif
 					var resultCount = thing.holdingOwner.TryTransferToContainer(thing, reqPawn.inventory.innerContainer, transferCount, out Thing resultItem);
 					if (resultItem?.stackCount != 0) // for some reason TryTransferToContainer returns 0 and an empty non-null result-item (stackCount = 0) when the whole stack was transferred,
 						transferCount = resultCount; //  so in all other cases we take result-count as the amount transferred, otherwise we assume the desired amount was transferred
+#if DEBUG
 					DebugLog($"Transferred {transferCount} / {thing.stackCount} of {thing} ({thingDef}) from {invPawn} to {reqPawn} [result '{resultItem}' ({resultItem?.stackCount})]");
+#endif
 
 					// all of it has been transferred, remove thing
 					if (transferCount == thing.stackCount)
