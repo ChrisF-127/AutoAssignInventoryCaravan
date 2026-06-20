@@ -1,4 +1,5 @@
-﻿using System;
+﻿using RimWorld;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -17,7 +18,7 @@ namespace AutoAssignInventoryCaravan
 		}
 #endif
 
-		public static void DistributeThingsForPoliciesAndCarry(IEnumerable<Pawn> caravanPawns)
+		public static void DistributeThingsForPoliciesAndCarry(IEnumerable<Pawn> caravanPawns, List<ThingOwner> caravanInventories)
 		{
 			// get all required thingDefs from drug policies and carry assignments for all colonist pawns in the caravan
 			var reqTotalAll = new Dictionary<ThingDef, int>();
@@ -43,6 +44,48 @@ namespace AutoAssignInventoryCaravan
 						{
 							reqTotalAll[thingDef] += count;
 							reqCountPawns[thingDef].Add(pawn, count);
+						}
+					}
+				}
+			}
+
+			// check special caravan inventories for required thingDefs
+			if (caravanInventories != null)
+			{
+				foreach (var (thingDef, reqCountPawn) in reqCountPawns)
+				{
+					foreach (var (reqPawn, required) in reqCountPawn)
+					{
+						// get amount in inventory
+						var inInventory = 0;
+						foreach (var thing in reqPawn.inventory.innerContainer)
+						{
+							if (thing.def == thingDef)
+								inInventory += thing.stackCount;
+						}
+
+						// calculated required amount
+						var remainder = required - inInventory;
+#if DEBUG
+						DebugLog($"{thingDef} - {reqPawn}: inv {inInventory} req {required} rem {remainder}");
+#endif
+						if (remainder > 0)
+						{
+							// check if caravan inventories have anything
+							foreach (var inventory in caravanInventories)
+							{
+								// all things in inventory
+								foreach (var thing in inventory.Where(t => t.def == thingDef))
+								{
+									var transferCount = TransferThing(thing.holdingOwner, thing, reqPawn.inventory.innerContainer, remainder);
+#if DEBUG
+									DebugLog($"{thingDef} - {reqPawn}: {inventory.owner} has {thing.stackCount}, rem {remainder} -> {transferCount} transferred");
+#endif
+									remainder -= transferCount;
+									if (remainder <= 0)
+										break;
+								}
+							}
 						}
 					}
 				}
@@ -286,7 +329,6 @@ namespace AutoAssignInventoryCaravan
 			}
 		}
 
-
 		private static void TransferRequired(ThingDef thingDef, int count, Pawn reqPawn, Pawn invPawn, List<Thing> thingsOnInvPawn)
 		{
 			var remainder = count;
@@ -296,18 +338,10 @@ namespace AutoAssignInventoryCaravan
 				var thing = thingsOnInvPawn[i];
 				if (thing.def == thingDef)
 				{
-					// calculate transfer count
-					var transferCount = Mathf.Min(remainder, thing.stackCount);
-
 					// try to transfer things
+					var transferCount = TransferThing(thing.holdingOwner, thing, reqPawn.inventory.innerContainer, remainder);
 #if DEBUG
-					DebugLog($"Try to transfer {transferCount} / {thing.stackCount} of {thing} ({thingDef}) from {invPawn} to {reqPawn}");
-#endif
-					var resultCount = thing.holdingOwner.TryTransferToContainer(thing, reqPawn.inventory.innerContainer, transferCount, out Thing resultItem);
-					if (resultItem?.stackCount != 0) // for some reason TryTransferToContainer returns 0 and an empty non-null result-item (stackCount = 0) when the whole stack was transferred,
-						transferCount = resultCount; //  so in all other cases we take result-count as the amount transferred, otherwise we assume the desired amount was transferred
-#if DEBUG
-					DebugLog($"Transferred {transferCount} / {thing.stackCount} of {thing} ({thingDef}) from {invPawn} to {reqPawn} [result '{resultItem}' ({resultItem?.stackCount})]");
+					DebugLog($"Transferred {transferCount} / {thing.stackCount} of {thing} ({thingDef}) from {invPawn} to {reqPawn} (rem {remainder})");
 #endif
 
 					// all of it has been transferred, remove thing
@@ -323,6 +357,7 @@ namespace AutoAssignInventoryCaravan
 			if (remainder > 0)
 				Log.Error($"{nameof(TransferRequired)} could not find enough items to transfer for {thingDef} on {invPawn}; {remainder} out of {count} left");
 		}
+
 		private static Dictionary<ThingDef, int> GetAllRequired(this Pawn pawn)
 		{
 			var result = new Dictionary<ThingDef, int>();
@@ -353,6 +388,16 @@ namespace AutoAssignInventoryCaravan
 				}
 			}
 			return result;
+		}
+
+		private static int TransferThing(ThingOwner thingOwner, Thing thing, ThingOwner otherContainer, int transferCount)
+		{
+			var resultCount = thingOwner.TryTransferToContainer(thing, otherContainer, transferCount, out Thing resultItem);
+
+			if (resultItem?.stackCount != 0) // for some reason TryTransferToContainer returns 0 and an empty non-null result-item (stackCount = 0) when the whole stack was transferred,
+				transferCount = resultCount; //  so in all other cases we take result-count as the amount transferred, otherwise we assume the desired amount was transferred
+
+			return transferCount;
 		}
 	}
 }
