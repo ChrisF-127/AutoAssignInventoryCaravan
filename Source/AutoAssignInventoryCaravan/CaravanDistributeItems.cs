@@ -74,7 +74,7 @@ namespace AutoAssignInventoryCaravan
 								// all things in inventory
 								foreach (var thing in inventory.Where(t => t.def == thingDef))
 								{
-									var transferCount = TransferThing(thing.holdingOwner, thing, reqPawn.inventory.innerContainer, remainder);
+									var (transferCount, _) = TransferThing(thing.holdingOwner, thing, reqPawn.inventory.innerContainer, remainder);
 #if DEBUG
 									DebugLog($"{thingDef} - {reqPawn}: {inventory.owner} has {thing.stackCount}, rem {remainder} -> {transferCount} transferred");
 #endif
@@ -118,9 +118,7 @@ namespace AutoAssignInventoryCaravan
 						var invCountForPawn = invCountPawns[thingDef];
 						var inventoryForPawn = inventoriesAll[thingDef];
 						if (invCountForPawn.TryAdd(pawn, count))
-						{
 							inventoryForPawn.Add(pawn, [thing]);
-						}
 						else
 						{
 							invCountForPawn[pawn] += count;
@@ -334,13 +332,13 @@ namespace AutoAssignInventoryCaravan
 				if (thing.def == thingDef)
 				{
 					// try to transfer things
-					var transferCount = TransferThing(thing.holdingOwner, thing, reqPawn.inventory.innerContainer, remainder);
+					var (transferCount, allTransferred) = TransferThing(thing.holdingOwner, thing, reqPawn.inventory.innerContainer, remainder);
 #if DEBUG
 					DebugLog($"Transferred {transferCount} / {thing.stackCount} of {thing} ({thingDef}) from {invPawn} to {reqPawn} (rem {remainder})");
 #endif
 
 					// all of it has been transferred, remove thing
-					if (!thing.holdingOwner.Contains(thing))
+					if (allTransferred)
 						thingsOnInvPawn.Remove(thing);
 
 					// subtract transfered count from remainder
@@ -381,23 +379,22 @@ namespace AutoAssignInventoryCaravan
 			return result;
 		}
 
-		private static int TransferThing(ThingOwner thingOwner, Thing thing, ThingOwner otherContainer, int transferCount)
+		private static (int, bool) TransferThing(ThingOwner thingOwner, Thing thing, ThingOwner otherContainer, int transferCount)
 		{
 			var previousStackCount = thing.stackCount;
+			thingOwner.TryTransferToContainer(thing, otherContainer, transferCount, out Thing resultThing);
 #if DEBUG
-			DebugLog($"TransferThing {transferCount} of {thing} ({thing.stackCount})");
-#endif
-			thingOwner.TryTransferToContainer(thing, otherContainer, transferCount);
-#if DEBUG
-			DebugLog($"TransferThing in other container: {otherContainer.Contains(thing)} stackCount: {thing.stackCount} destroyed: {thing.Destroyed}");
+			DebugLog($"TransferThing {transferCount} / {previousStackCount} " +
+				$"'{thing}' ({thing.stackCount}) held by '{((Pawn_InventoryTracker)thing.holdingOwner?.owner)?.pawn}'" +
+				$">> '{resultThing}' ({resultThing?.stackCount}) held by '{((Pawn_InventoryTracker)resultThing?.holdingOwner?.owner)?.pawn}'");
 #endif
 
 			// entire thing transferred
 			if (otherContainer.Contains(thing))
-				return previousStackCount;
+				return (previousStackCount, true);
 
 			// partially transferred
-			return previousStackCount - thing.stackCount;
+			return (previousStackCount - thing.stackCount, false);
 		}
 	}
 }
