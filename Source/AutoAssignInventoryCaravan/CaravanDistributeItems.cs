@@ -35,11 +35,8 @@ namespace AutoAssignInventoryCaravan
 						var count = req.Value;
 
 						// remember the count of thingDef required in total and for this pawn
-						if (!reqTotalAll.ContainsKey(thingDef))
-						{
-							reqTotalAll.Add(thingDef, count);
+						if (reqTotalAll.TryAdd(thingDef, count))
 							reqCountPawns.Add(thingDef, new Dictionary<Pawn, int> { { pawn, count } });
-						}
 						else
 						{
 							reqTotalAll[thingDef] += count;
@@ -99,8 +96,8 @@ namespace AutoAssignInventoryCaravan
 			foreach (var thingDef in reqTotalAll.Keys)
 			{
 				invTotalAll.Add(thingDef, 0);
-				invCountPawns.Add(thingDef, new Dictionary<Pawn, int>());
-				inventoriesAll.Add(thingDef, new Dictionary<Pawn, List<Thing>>());
+				invCountPawns.Add(thingDef, []);
+				inventoriesAll.Add(thingDef, []);
 			}
 			// check each pawn's inventory for required things
 			foreach (var pawn in caravanPawns)
@@ -120,10 +117,9 @@ namespace AutoAssignInventoryCaravan
 						// remember the count of required thingDef found in this pawn's inventory
 						var invCountForPawn = invCountPawns[thingDef];
 						var inventoryForPawn = inventoriesAll[thingDef];
-						if (!invCountForPawn.ContainsKey(pawn))
+						if (invCountForPawn.TryAdd(pawn, count))
 						{
-							invCountForPawn.Add(pawn, count);
-							inventoryForPawn.Add(pawn, new List<Thing> { thing });
+							inventoryForPawn.Add(pawn, [thing]);
 						}
 						else
 						{
@@ -146,9 +142,9 @@ namespace AutoAssignInventoryCaravan
 					DebugLog($"{pair.Value} -> {pair.Key}");
 
 				// debug output: inventory
-				if (invTotalAll.ContainsKey(thingDef))
+				if (invTotalAll.TryGetValue(thingDef, out int invTotalThing))
 				{
-					DebugLog($"- inv total: {invTotalAll[thingDef]}");
+					DebugLog($"- inv total: {invTotalThing}");
 					foreach (var pair in invCountPawns[thingDef])
 						DebugLog($"{pair.Value} -> {pair.Key}");
 				}
@@ -172,6 +168,7 @@ namespace AutoAssignInventoryCaravan
 				var reqTotal = reqTotalAll[thingDef];
 				if (reqTotal > invTotal)
 				{
+					var reqCountPawnOri = new Dictionary<Pawn, int>(reqCountPawn);
 					var pawns = reqCountPawn.Keys.ToList();
 					var ratio = invTotal / (float)reqTotal;
 					var remainder = invTotal;
@@ -184,16 +181,15 @@ namespace AutoAssignInventoryCaravan
 					var total = 0;
 					foreach (var pawn in pawns)
 					{
-						var amount = reqCountPawn[pawn];
-						if (remainder > 0)
+						if (remainder > 0 && reqCountPawn[pawn] < reqCountPawnOri[pawn])
 						{
-							amount += 1;
+							reqCountPawn[pawn]++;
 							remainder--;
 						}
-						if (amount == 0)
+						if (reqCountPawn[pawn] == 0)
 							reqCountPawn.Remove(pawn);
 						else
-							total += amount;
+							total += reqCountPawn[pawn];
 					}
 					if (total != invTotal)
 						Log.Warning($"{nameof(AutoAssignInventoryCaravan)}: Total ({total}) was not equal invTotal ({invTotal}) for {thingDef}; remainder is {remainder}, {reqTotal} was required, ratio is {ratio}");
@@ -219,9 +215,8 @@ namespace AutoAssignInventoryCaravan
 			foreach (var pawn in reqThingDef.Keys.ToList())
 			{
 				// pawn requires thingDef and has it in inventory
-				if (invThingDef.ContainsKey(pawn))
+				if (invThingDef.TryGetValue(pawn, out int inv))
 				{
-					var inv = invThingDef[pawn];
 					var req = reqThingDef[pawn];
 					// has more in inventory than required
 					if (inv > req)
@@ -345,7 +340,7 @@ namespace AutoAssignInventoryCaravan
 #endif
 
 					// all of it has been transferred, remove thing
-					if (transferCount == thing.stackCount)
+					if (!thing.holdingOwner.Contains(thing))
 						thingsOnInvPawn.Remove(thing);
 
 					// subtract transfered count from remainder
@@ -368,9 +363,7 @@ namespace AutoAssignInventoryCaravan
 				var count = entry.takeToInventory;
 				if (count > 0)
 				{
-					if (!result.ContainsKey(thingDef))
-						result.Add(thingDef, count);
-					else
+					if (!result.TryAdd(thingDef, count))
 						result[thingDef] += count;
 				}
 			}
@@ -381,9 +374,7 @@ namespace AutoAssignInventoryCaravan
 				var count = carry.Value.count;
 				if (count > 0)
 				{
-					if (!result.ContainsKey(thingDef))
-						result.Add(thingDef, count);
-					else
+					if (!result.TryAdd(thingDef, count))
 						result[thingDef] += count;
 				}
 			}
@@ -392,12 +383,21 @@ namespace AutoAssignInventoryCaravan
 
 		private static int TransferThing(ThingOwner thingOwner, Thing thing, ThingOwner otherContainer, int transferCount)
 		{
-			var resultCount = thingOwner.TryTransferToContainer(thing, otherContainer, transferCount, out Thing resultItem);
+			var previousStackCount = thing.stackCount;
+#if DEBUG
+			DebugLog($"TransferThing {transferCount} of {thing} ({thing.stackCount})");
+#endif
+			thingOwner.TryTransferToContainer(thing, otherContainer, transferCount);
+#if DEBUG
+			DebugLog($"TransferThing in other container: {otherContainer.Contains(thing)} stackCount: {thing.stackCount} destroyed: {thing.Destroyed}");
+#endif
 
-			if (resultItem?.stackCount != 0) // for some reason TryTransferToContainer returns 0 and an empty non-null result-item (stackCount = 0) when the whole stack was transferred,
-				transferCount = resultCount; //  so in all other cases we take result-count as the amount transferred, otherwise we assume the desired amount was transferred
+			// entire thing transferred
+			if (otherContainer.Contains(thing))
+				return previousStackCount;
 
-			return transferCount;
+			// partially transferred
+			return previousStackCount - thing.stackCount;
 		}
 	}
 }
